@@ -1,7 +1,7 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useMemo } from 'react'
 import { supabase } from './supabaseClient'
 import { LANGUAGES } from './languages'
-import CommentSection from './CommentSection'
+import CommentSection, { ConstellationIcon } from './CommentSection'
 
 const META = {
   article:  { label: 'Articles',  eyebrow: 'From the Observatory',  empty: 'No articles published yet.' },
@@ -169,115 +169,259 @@ function GreenAliensOverlay() {
 /* ------------------------------------------------------------------ */
 
 function ColorMixerWidget() {
-  const [sodium, setSodium] = useState(false)
-  const [calcium, setCalcium] = useState(false)
+  const [temp, setTemp] = useState(4240)
+  const [activeLines, setActiveLines] = useState({
+    sodium: true,
+    calcium: true,
+    hydrogen: false,
+    helium: false,
+    lithium: false,
+  })
 
-  const color =
-    sodium && calcium ? '#5fce54' :
-    sodium ? '#d8d06a' :
-    calcium ? '#d99b8a' :
-    '#ffb070'
+  const LINES = {
+    sodium:   { label: 'Na I',   color: '#ff6677', lines: [5890, 5896], strength: 0.85, width: 130 },
+    calcium:  { label: 'Ca II',  color: '#aa88ff', lines: [3934, 3968], strength: 0.90, width: 110 },
+    hydrogen: { label: 'H I',    color: '#88ddff', lines: [6563, 4861, 4340], strength: 0.65, width: 90 },
+    helium:   { label: 'He I',   color: '#ffcc88', lines: [5876, 4471], strength: 0.45, width: 70 },
+    lithium:  { label: 'Li I',   color: '#88ff99', lines: [6708], strength: 0.55, width: 80 },
+  }
 
-  const label =
-    sodium && calcium ? 'Green: both absorbers are active' :
-    sodium ? 'Yellow-green: sodium is active' :
-    calcium ? 'Muted warm: calcium is active' :
-    'Warm orange — temperature alone'
+  function planck(lambdaNm, T) {
+    const l = lambdaNm * 1e-9
+    const h = 6.626e-34, c = 2.998e8, k = 1.381e-23
+    return (2 * h * c * c) / (Math.pow(l, 5) * (Math.exp((h * c) / (l * k * T)) - 1))
+  }
 
-  const ToggleButton = ({ active, onClick, children }) => (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      style={{
-        background: active ? 'rgba(100,140,255,0.25)' : 'rgba(80,110,200,0.1)',
-        border: `1px solid ${active ? 'rgba(140,180,255,0.7)' : 'rgba(100,140,255,0.25)'}`,
-        color: active ? '#e0ecff' : 'rgba(200,220,255,0.75)',
-        padding: '8px 14px',
-        borderRadius: '10px',
-        cursor: 'pointer',
-        fontSize: '0.82rem',
-        fontFamily: 'inherit',
-        transition: 'all 0.25s',
-        textAlign: 'left',
-      }}
-    >
-      {active ? '✓ ' : '○ '}{children}
-    </button>
-  )
+  function cmf(lambdaNm) {
+    const l = lambdaNm
+    const x =
+      1.056 * Math.exp(-0.5 * Math.pow((l - 599.8) / 37.9, 2)) +
+      0.362 * Math.exp(-0.5 * Math.pow((l - 442.0) / 16.0, 2)) -
+      0.065 * Math.exp(-0.5 * Math.pow((l - 501.1) / 20.4, 2))
+    const y =
+      0.821 * Math.exp(-0.5 * Math.pow((l - 568.8) / 46.9, 2)) +
+      0.286 * Math.exp(-0.5 * Math.pow((l - 530.9) / 16.3, 2))
+    const z =
+      1.217 * Math.exp(-0.5 * Math.pow((l - 437.0) / 11.8, 2)) +
+      0.681 * Math.exp(-0.5 * Math.pow((l - 459.0) / 26.0, 2))
+    return { x, y, z }
+  }
+
+  function spectrumToRgb(points) {
+    let X = 0, Y = 0, Z = 0
+    for (const p of points) {
+      const c = cmf(p.lambda)
+      X += p.flux * c.x
+      Y += p.flux * c.y
+      Z += p.flux * c.z
+    }
+    let r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z
+    let g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z
+    let b = 0.0557 * X - 0.2040 * Y + 1.0570 * Z
+    const mx = Math.max(r, g, b, 0.0001)
+    r /= mx; g /= mx; b /= mx
+    const gam = v => v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055
+    return {
+      r: Math.round(Math.min(255, Math.max(0, gam(Math.max(0, r)) * 255))),
+      g: Math.round(Math.min(255, Math.max(0, gam(Math.max(0, g)) * 255))),
+      b: Math.round(Math.min(255, Math.max(0, gam(Math.max(0, b)) * 255))),
+    }
+  }
+
+  const spectrum = useMemo(() => {
+    const pts = []
+    for (let lambda = 3500; lambda <= 8000; lambda += 10) {
+      let flux = planck(lambda, temp)
+      for (const [key, cfg] of Object.entries(LINES)) {
+        if (!activeLines[key]) continue
+        for (const lineLambda of cfg.lines) {
+          const dip = cfg.strength * Math.exp(-Math.pow(lambda - lineLambda, 2) / (2 * Math.pow(cfg.width, 2)))
+          flux *= (1 - dip)
+        }
+      }
+      pts.push({ lambda, flux })
+    }
+    const peak = Math.max(...pts.map(p => p.flux))
+    return pts.map(p => ({ lambda: p.lambda, flux: p.flux / peak }))
+  }, [temp, activeLines])
+
+  const baseline = useMemo(() => {
+    const pts = []
+    for (let lambda = 3500; lambda <= 8000; lambda += 10) {
+      pts.push({ lambda, flux: planck(lambda, temp) })
+    }
+    const peak = Math.max(...pts.map(p => p.flux))
+    return pts.map(p => ({ lambda: p.lambda, flux: p.flux / peak }))
+  }, [temp])
+
+  const rgb = useMemo(() => spectrumToRgb(spectrum), [spectrum])
+  const baselineRgb = useMemo(() => spectrumToRgb(baseline), [baseline])
+
+  const W = 620, H = 220
+  const padL = 40, padR = 12, padT = 20, padB = 32
+  const innerW = W - padL - padR
+  const innerH = H - padT - padB
+  const lamMin = 3500, lamMax = 8000
+  const xOf = lam => padL + ((lam - lamMin) / (lamMax - lamMin)) * innerW
+  const yOf = f => padT + (1 - f) * innerH
+
+  const spectrumPath = spectrum.map((p, i) =>
+    (i === 0 ? 'M' : 'L') + xOf(p.lambda).toFixed(1) + ' ' + yOf(p.flux).toFixed(1)
+  ).join(' ')
+  const baselinePath = baseline.map((p, i) =>
+    (i === 0 ? 'M' : 'L') + xOf(p.lambda).toFixed(1) + ' ' + yOf(p.flux).toFixed(1)
+  ).join(' ')
+
+  const activeLinePositions = []
+  for (const [key, cfg] of Object.entries(LINES)) {
+    if (!activeLines[key]) continue
+    for (const l of cfg.lines) {
+      activeLinePositions.push({ key, label: cfg.label, color: cfg.color, lambda: l })
+    }
+  }
+
+  const rgbCss = `rgb(${rgb.r},${rgb.g},${rgb.b})`
+  const baseCss = `rgb(${baselineRgb.r},${baselineRgb.g},${baselineRgb.b})`
 
   return (
-    <div style={{
-      border: '1px solid rgba(100,140,255,0.2)',
-      borderRadius: '16px',
-      padding: '20px',
-      margin: '28px 0',
-      background: 'rgba(8,12,40,0.6)',
-    }}>
-      <div style={{
-        fontSize: '0.7rem',
-        letterSpacing: '0.14em',
-        textTransform: 'uppercase',
-        color: 'rgba(120,160,255,0.6)',
-        marginBottom: '10px',
-      }}>
-        Interactive · Simulated Color
+    <div style={{ border: '1px solid rgba(100,140,255,0.2)', borderRadius: 16, padding: 20, margin: '28px 0', background: 'rgba(8,12,40,0.6)' }}>
+
+      <div style={{ fontSize: '0.7rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(120,160,255,0.6)', marginBottom: 10 }}>
+        Spectrum Lab · How a star's color is calculated
       </div>
 
-      <h3 style={{
-        margin: '0 0 16px',
-        color: '#e8f0ff',
-        fontSize: '1.15rem',
-        fontFamily: 'Georgia, serif',
-        fontWeight: 400,
-      }}>
-        Build the green here
-      </h3>
-
-      <div
-        aria-hidden="true"
-        style={{
-          width: '100%',
-          height: '110px',
-          borderRadius: '12px',
-          background: color,
-          transition: 'background 0.6s ease, box-shadow 0.6s ease',
-          boxShadow: `0 0 40px ${color}55`,
-          marginBottom: '16px',
-        }}
-      />
-
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
-        <ToggleButton active={sodium} onClick={() => setSodium(s => !s)}>
-          Sodium absorbs orange-yellow
-        </ToggleButton>
-        <ToggleButton active={calcium} onClick={() => setCalcium(c => !c)}>
-          Calcium absorbs violet
-        </ToggleButton>
+      <div style={{ background: 'rgba(80,110,200,0.08)', border: '1px solid rgba(100,140,255,0.18)', borderRadius: 10, padding: '12px 14px', marginBottom: 14 }}>
+        <div style={{ fontSize: '0.72rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(140,170,255,0.6)', marginBottom: 6 }}>
+          What to do
+        </div>
+        <ol style={{ margin: 0, paddingLeft: 18, fontSize: '0.8rem', color: 'rgba(190,210,255,0.8)', lineHeight: 1.7 }}>
+          <li>Look at the plot. It shows the star's light across visible wavelengths (3500 to 8000 Å). Higher = brighter at that color.</li>
+          <li>Toggle an element below. A dip appears at specific wavelengths. That element is absorbing light at those colors.</li>
+          <li>Watch the swatch on the bottom left. That's the color your eye would actually see. The one on the right is what temperature alone would give, with no absorption.</li>
+          <li>Drag the temperature slider. Cooler = redder baseline. Hotter = bluer. Notice how temperature alone never produces green.</li>
+        </ol>
       </div>
 
-      <div style={{
-        fontSize: '0.85rem',
-        color: 'rgba(200,215,255,0.85)',
-        marginBottom: '10px',
-      }}>
-        {label}
+      <div style={{ display: 'flex', gap: 16, alignItems: 'baseline', marginBottom: 12, flexWrap: 'wrap' }}>
+        <div style={{ color: '#e8f0ff', fontSize: '1rem', fontFamily: 'Georgia, serif' }}>
+          Surface temperature: <span style={{ fontFamily: 'monospace', color: '#aac4ff' }}>{temp}</span> K
+        </div>
+        <input
+          type="range"
+          min={3200}
+          max={6500}
+          step={50}
+          value={temp}
+          onChange={e => setTemp(parseInt(e.target.value))}
+          style={{ flex: 1, minWidth: 160, accentColor: '#5577ff', cursor: 'pointer' }}
+        />
       </div>
 
-      <p style={{
-        fontSize: '0.72rem',
-        color: 'rgba(150,180,255,0.55)',
-        margin: 0,
-        fontStyle: 'italic',
-        lineHeight: 1.6,
-      }}>
-       This is a simulated human-eye color. Toggle both absorbers to see why a
-        white dwarf like WD J1330+6435 would look green to the eye.
-      </p>
+      <div style={{ fontSize: '0.72rem', color: 'rgba(140,170,255,0.55)', marginBottom: 8 }}>
+        Elements in the atmosphere (click to turn on or off):
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+        {Object.entries(LINES).map(([key, cfg]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={activeLines[key]}
+            onClick={() => setActiveLines(a => ({ ...a, [key]: !a[key] }))}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 12px',
+              borderRadius: 20,
+              fontSize: '0.75rem',
+              fontFamily: 'inherit',
+              cursor: 'pointer',
+              background: activeLines[key] ? `${cfg.color}22` : 'rgba(80,110,200,0.08)',
+              border: `1px solid ${activeLines[key] ? cfg.color + 'aa' : 'rgba(100,140,255,0.2)'}`,
+              color: activeLines[key] ? cfg.color : 'rgba(180,200,255,0.55)',
+              transition: 'all 0.2s',
+            }}
+          >
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: activeLines[key] ? cfg.color : 'transparent', border: `1px solid ${cfg.color}`, flexShrink: 0 }} />
+            {cfg.label}
+            <span style={{ fontFamily: 'monospace', fontSize: '0.65rem', opacity: 0.7 }}>
+              {cfg.lines.join(', ')} Å
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', background: 'rgba(2,3,15,0.6)', borderRadius: 8, marginBottom: 12 }}>
+        <defs>
+          <linearGradient id="spectrumFill" x1="0" x2="1">
+            <stop offset="0%" stopColor="#4040ff" stopOpacity="0.15" />
+            <stop offset="20%" stopColor="#4060ff" stopOpacity="0.2" />
+            <stop offset="40%" stopColor="#40ff60" stopOpacity="0.2" />
+            <stop offset="60%" stopColor="#ffdd40" stopOpacity="0.2" />
+            <stop offset="80%" stopColor="#ff8040" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#ff4040" stopOpacity="0.15" />
+          </linearGradient>
+        </defs>
+
+        <rect x={xOf(4000)} y={padT} width={xOf(5000) - xOf(4000)} height={innerH} fill="#4466ff" opacity="0.08" />
+        <rect x={xOf(5000)} y={padT} width={xOf(6000) - xOf(5000)} height={innerH} fill="#44ff66" opacity="0.08" />
+        <rect x={xOf(6000)} y={padT} width={xOf(7000) - xOf(6000)} height={innerH} fill="#ff5544" opacity="0.08" />
+
+        {[0, 0.25, 0.5, 0.75, 1].map(v => (
+          <line key={v} x1={padL} x2={W - padR} y1={yOf(v)} y2={yOf(v)} stroke="rgba(100,140,255,0.08)" strokeDasharray="2 3" />
+        ))}
+        {[4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000].map(l => (
+          <g key={l}>
+            <line x1={xOf(l)} x2={xOf(l)} y1={padT} y2={padT + innerH} stroke="rgba(100,140,255,0.06)" />
+            <text x={xOf(l)} y={H - 10} textAnchor="middle" fill="rgba(140,170,255,0.5)" fontSize="9" fontFamily="monospace">{l}</text>
+          </g>
+        ))}
+        <text x={padL - 6} y={padT + 10} textAnchor="end" fill="rgba(140,170,255,0.5)" fontSize="9" fontFamily="monospace">1.0</text>
+        <text x={padL - 6} y={padT + innerH} textAnchor="end" fill="rgba(140,170,255,0.5)" fontSize="9" fontFamily="monospace">0.0</text>
+        <text x={padL - 6} y={padT + innerH / 2 + 3} textAnchor="end" fill="rgba(140,170,255,0.4)" fontSize="8">flux</text>
+        <text x={W - padR} y={H - 10} textAnchor="end" fill="rgba(140,170,255,0.4)" fontSize="8">Å</text>
+
+        <path d={baselinePath} fill="none" stroke="rgba(180,200,255,0.35)" strokeWidth="1" strokeDasharray="3 3" />
+        <path d={`${spectrumPath} L ${xOf(lamMax)} ${yOf(0)} L ${xOf(lamMin)} ${yOf(0)} Z`} fill="url(#spectrumFill)" />
+        <path d={spectrumPath} fill="none" stroke="#aac4ff" strokeWidth="1.5" />
+
+        {activeLinePositions.map((p, i) => (
+          <g key={`${p.key}-${p.lambda}-${i}`}>
+            <line x1={xOf(p.lambda)} x2={xOf(p.lambda)} y1={padT} y2={padT + innerH} stroke={p.color} strokeWidth="1" strokeDasharray="2 3" opacity="0.6" />
+            <text x={xOf(p.lambda)} y={padT + 10 + (i % 2) * 12} textAnchor="middle" fill={p.color} fontSize="9" fontFamily="monospace" opacity="0.85">{p.label}</text>
+          </g>
+        ))}
+
+        <text x={xOf(4500)} y={padT + innerH - 6} textAnchor="middle" fill="rgba(100,140,255,0.5)" fontSize="8">blue</text>
+        <text x={xOf(5500)} y={padT + innerH - 6} textAnchor="middle" fill="rgba(100,255,120,0.5)" fontSize="8">green</text>
+        <text x={xOf(6500)} y={padT + innerH - 6} textAnchor="middle" fill="rgba(255,120,100,0.5)" fontSize="8">red</text>
+      </svg>
+
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: '0.7rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(140,170,255,0.55)' }}>What your eye sees</div>
+          <div style={{ height: 48, borderRadius: 8, background: rgbCss, boxShadow: `0 0 24px ${rgbCss}66`, border: '1px solid rgba(255,255,255,0.1)' }} />
+          <div style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: 'rgba(200,215,255,0.7)' }}>rgb({rgb.r}, {rgb.g}, {rgb.b})</div>
+        </div>
+        <div style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: '0.7rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(140,170,255,0.55)' }}>Temperature alone</div>
+          <div style={{ height: 48, borderRadius: 8, background: baseCss, border: '1px solid rgba(255,255,255,0.1)', opacity: 0.85 }} />
+          <div style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: 'rgba(200,215,255,0.7)' }}>rgb({baselineRgb.r}, {baselineRgb.g}, {baselineRgb.b})</div>
+        </div>
+      </div>
+
+      <div style={{ fontSize: '0.72rem', color: 'rgba(150,180,255,0.55)', margin: 0, fontStyle: 'italic', lineHeight: 1.6 }}>
+        <div style={{ color: 'rgba(170,195,255,0.7)', fontStyle: 'normal', marginBottom: 6 }}>
+          What an astronomer actually does:
+        </div>
+        A star's spectrum is a smooth temperature curve with narrow dips wherever atoms in the atmosphere absorb light. Astronomers fit this shape to a model atmosphere to measure the star's temperature, surface gravity, and chemical abundances. Then they convolve the fitted spectrum with the human eye's color response to predict what an observer would see.
+        <div style={{ marginTop: 6 }}>
+          For WD J1330+6435: sodium's pressure-broadened lines remove the yellow-orange, calcium's H and K lines remove the violet. What is left concentrates in the green.
+        </div>
+      </div>
     </div>
   )
 }
-
 /* ------------------------------------------------------------------ */
 /*  WIDGET: Cosmic crime scene                                        */
 /* ------------------------------------------------------------------ */
@@ -482,6 +626,249 @@ function CrimeSceneWidget() {
   )
 }
 
+/* ── Exposure Lab: physical detector simulation ──────────────── */
+
+const EXP_DETECTORS = {
+  plate: {
+    label: '1889 plate',
+    qe: 0.03,
+    reciprocity: 0.85,
+    fullWell: 90000,
+    note: 'violet-weighted, 3% QE, reciprocity failure',
+  },
+  ccd: {
+    label: 'Modern CCD',
+    qe: 0.80,
+    reciprocity: 1.0,
+    fullWell: 90000,
+    note: 'panchromatic, 80% QE, linear response',
+  },
+}
+
+const EXP_SOURCES = {
+  crescent:   { mag: -4.0, extended: true,  label: 'Crescent' },
+  earthshine: { mag: 4.5,  extended: true,  label: 'Earthshine' },
+  venus:      { mag: -4.7, extended: false, label: 'Venus' },
+  brightStar: { mag: 1.0,  extended: false, label: 'Bright star' },
+  faintStar:  { mag: 6.0,  extended: false, label: 'Faint star' },
+  sky:        { mag: 18.0, extended: true,  label: 'Sky' },
+}
+
+const EXP_AREA = Math.PI * Math.pow(50.8 / 2, 2)
+const EXP_THROUGHPUT = 0.6
+const EXP_E_PH = (6.626e-27 * 2.998e10) / 5500e-8
+const EXP_F_NU_0 = 3.6e-9
+const EXP_BAND = 1000
+
+function expRate(mag, qe, extended) {
+  const fnu = EXP_F_NU_0 * Math.pow(10, -0.4 * mag)
+  const photons = (fnu * EXP_BAND) / EXP_E_PH
+  const base = photons * EXP_AREA * EXP_THROUGHPUT * qe
+  return extended ? base : base / 10
+}
+
+function expSignal(mag, t, det, extended) {
+  const teff = Math.pow(t, det.reciprocity)
+  const e = expRate(mag, det.qe, extended) * teff
+  return Math.min(e, det.fullWell)
+}
+
+function expDisplay(e, well) {
+  return Math.min(1, Math.pow(e / well, 0.35))
+}
+
+function ImpossibleExposureWidget() {
+  const [logT, setLogT] = useState(1)
+  const [detKey, setDetKey] = useState('plate')
+
+  const det = EXP_DETECTORS[detKey]
+  const t = Math.pow(10, logT)
+
+  const D = useMemo(() => {
+    const out = {}
+    for (const [k, s] of Object.entries(EXP_SOURCES)) {
+      const e = expSignal(s.mag, t, det, s.extended)
+      out[k] = { e, d: expDisplay(e, det.fullWell) }
+    }
+    return out
+  }, [t, det])
+
+  const crescentBlown = D.crescent.d > 0.97
+  const venusVisible = D.venus.d > 0.15
+  const starsVisible = D.faintStar.d > 0.08
+  const skyWashed = D.sky.d > 0.45
+
+  let verdict
+  if (!crescentBlown && !starsVisible) verdict = 'Clean crescent. No stars. The sky is black.'
+  else if (crescentBlown && !starsVisible) verdict = 'The crescent is blown out. Still no stars.'
+  else if (crescentBlown && starsVisible && !skyWashed) verdict = 'Stars appear. The crescent is a white blob.'
+  else if (crescentBlown && starsVisible && skyWashed) verdict = 'The sky itself is washing out. Faint stars are fading.'
+  else verdict = 'The sky is a grey field. The stars are gone.'
+
+  let expLabel
+  if (t < 0.01) expLabel = (t * 1000).toFixed(2) + ' ms'
+  else if (t < 1) expLabel = (t * 1000).toFixed(0) + ' ms'
+  else if (t < 60) expLabel = t.toFixed(1) + ' s'
+  else if (t < 3600) expLabel = (t / 60).toFixed(1) + ' min'
+  else expLabel = (t / 3600).toFixed(1) + ' h'
+
+  const skyR = Math.round(2 + D.sky.d * 120)
+  const skyG = Math.round(3 + D.sky.d * 140)
+  const skyB = Math.round(15 + D.sky.d * 180)
+
+  const MX = 480
+  const MY = 110
+  const MR = 32
+  const haloR = MR + 14 + Math.min(120, D.crescent.d * 90)
+  const haloOp = 0.05 + Math.min(0.75, D.crescent.d * 0.8)
+  const earthR = Math.round(16 + D.earthshine.d * 130)
+  const earthG = Math.round(20 + D.earthshine.d * 110)
+  const earthB = Math.round(34 + D.earthshine.d * 90)
+
+  const STAR_POSITIONS = [
+    [80, 40], [140, 90], [220, 50], [300, 100], [380, 35],
+    [560, 60], [620, 120], [700, 45], [760, 95],
+    [100, 160], [200, 180], [340, 170], [600, 170], [720, 180],
+  ]
+  const stars = STAR_POSITIONS.map(([x, y], i) => {
+    const s = i < 9 ? D.brightStar : D.faintStar
+    return { x, y, d: s.d }
+  })
+
+  return (
+    <div style={{ border: '1px solid rgba(100,140,255,0.2)', borderRadius: 16, padding: 20, margin: '28px 0', background: 'rgba(8,12,40,0.6)' }}>
+      <div style={{ fontSize: '0.7rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(120,160,255,0.6)', marginBottom: 10 }}>
+        Exposure Lab · Why this sky cannot be photographed in one frame
+      </div>
+
+      <div style={{ background: 'rgba(80,110,200,0.08)', border: '1px solid rgba(100,140,255,0.18)', borderRadius: 10, padding: '12px 14px', marginBottom: 14 }}>
+        <div style={{ fontSize: '0.72rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(140,170,255,0.6)', marginBottom: 6 }}>
+          What to do
+        </div>
+        <ol style={{ margin: 0, paddingLeft: 18, fontSize: '0.8rem', color: 'rgba(190,210,255,0.8)', lineHeight: 1.7 }}>
+          <li>Drag the exposure slider. The image simulates one photograph of the same sky.</li>
+          <li>At short exposure the crescent is clean, but no stars appear.</li>
+          <li>At long exposure stars appear, but the crescent blows out into a white blob.</li>
+          <li>No setting shows the crescent, the stars, and a dark sky at once. The painting shows all three.</li>
+        </ol>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+        {Object.entries(EXP_DETECTORS).map(([k, d]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={detKey === k}
+            onClick={() => setDetKey(k)}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 20,
+              fontSize: '0.75rem',
+              fontFamily: 'inherit',
+              cursor: 'pointer',
+              background: detKey === k ? 'rgba(120,160,255,0.22)' : 'rgba(80,110,200,0.08)',
+              border: '1px solid ' + (detKey === k ? 'rgba(140,180,255,0.6)' : 'rgba(100,140,255,0.2)'),
+              color: detKey === k ? '#d8e4ff' : 'rgba(180,200,255,0.6)',
+            }}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
+      <div style={{ fontSize: '0.68rem', color: 'rgba(140,170,255,0.5)', marginBottom: 12, fontStyle: 'italic' }}>
+        {det.note}
+      </div>
+
+      <div style={{ display: 'flex', gap: 16, alignItems: 'baseline', marginBottom: 12, flexWrap: 'wrap' }}>
+        <div style={{ color: '#e8f0ff', fontSize: '0.95rem', fontFamily: 'Georgia, serif' }}>
+          Exposure: <span style={{ fontFamily: 'monospace', color: '#aac4ff' }}>{expLabel}</span>
+        </div>
+        <input
+          type="range"
+          min={-3}
+          max={4.5}
+          step={0.05}
+          value={logT}
+          onChange={e => setLogT(parseFloat(e.target.value))}
+          style={{ flex: 1, minWidth: 160, accentColor: '#5577ff', cursor: 'pointer' }}
+        />
+      </div>
+
+      <svg viewBox="0 0 800 220" style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 8, marginBottom: 12 }}>
+        <defs>
+          <radialGradient id="exp-halo">
+            <stop offset="0%" stopColor="#fff8e0" stopOpacity="0.9" />
+            <stop offset="50%" stopColor="#ffe8a0" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#ffe8a0" stopOpacity="0" />
+          </radialGradient>
+          <mask id="exp-crescent-mask">
+            <circle cx={MX} cy={MY} r={MR} fill="white" />
+            <circle cx={MX + MR * 0.8} cy={MY} r={MR * 1.1} fill="black" />
+          </mask>
+        </defs>
+
+        <rect x="0" y="0" width="800" height="220" fill={'rgb(' + skyR + ',' + skyG + ',' + skyB + ')'} />
+
+        {stars.map((s, i) => {
+          if (s.d < 0.005) return null
+          const r = 0.8 + s.d * 3.5
+          return (
+            <g key={i}>
+              <circle cx={s.x} cy={s.y} r={r * 2.8} fill="#ffffff" opacity={s.d * 0.07} />
+              <circle cx={s.x} cy={s.y} r={r} fill="#ffffff" opacity={Math.min(1, s.d * 1.3)} />
+            </g>
+          )
+        })}
+
+        <circle cx={MX} cy={MY} r={haloR} fill="url(#exp-halo)" opacity={haloOp} />
+        <circle cx={MX} cy={MY} r={MR} fill={'rgb(' + earthR + ',' + earthG + ',' + earthB + ')'} />
+        <circle cx={MX} cy={MY} r={MR} fill="#fff8e0" mask="url(#exp-crescent-mask)" opacity={Math.min(1, D.crescent.d * 1.4)} />
+        {D.crescent.d > 0.95 && (
+          <circle cx={MX} cy={MY} r={MR + 3} fill="#ffffff" opacity={Math.min(1, (D.crescent.d - 0.95) * 12)} />
+        )}
+
+        {venusVisible && (
+          <g>
+            <circle cx="180" cy="160" r={6 + D.venus.d * 16} fill="#fffbe0" opacity={D.venus.d * 0.35} />
+            <circle cx="180" cy="160" r={1.5 + D.venus.d * 3} fill="#ffffff" opacity={Math.min(1, D.venus.d * 1.6)} />
+          </g>
+        )}
+
+        {skyWashed && (
+          <rect x="0" y="0" width="800" height="220" fill="#ffd080" opacity={(D.sky.d - 0.45) * 0.5} />
+        )}
+
+        <rect x="0" y="205" width="800" height="15" fill="#020308" opacity="0.8" />
+      </svg>
+
+      <div style={{ fontSize: '0.82rem', color: 'rgba(200,215,255,0.85)', marginBottom: 10, fontStyle: 'italic' }}>
+        {verdict}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        {[
+          { label: 'Crescent', note: crescentBlown ? 'blown out' : D.crescent.d > 0.3 ? 'sharp' : 'faint', warn: crescentBlown },
+          { label: 'Earthshine', note: D.earthshine.d > 0.2 ? 'visible' : 'hidden', good: D.earthshine.d > 0.2 },
+          { label: 'Venus', note: venusVisible ? 'visible' : 'hidden', good: venusVisible },
+          { label: 'Stars', note: starsVisible ? 'visible' : 'hidden', good: starsVisible },
+          { label: 'Sky', note: skyWashed ? 'washed out' : D.sky.d > 0.15 ? 'deep blue' : 'black', warn: skyWashed },
+        ].map(item => (
+          <div key={item.label} style={{ flex: '1 1 90px', background: 'rgba(80,110,200,0.08)', border: '1px solid rgba(100,140,255,0.15)', borderRadius: 8, padding: '8px 10px' }}>
+            <div style={{ fontSize: '0.62rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(140,170,255,0.55)', marginBottom: 3 }}>{item.label}</div>
+            <div style={{ fontSize: '0.78rem', color: item.warn ? '#ffa080' : item.good ? '#a0ffb0' : 'rgba(200,215,255,0.7)' }}>{item.note}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ fontSize: '0.72rem', color: 'rgba(150,180,255,0.55)', fontStyle: 'italic', lineHeight: 1.6 }}>
+        The painting shows the crescent, the earthshine, the haloed stars, Venus, and a dark blue sky, all at once. A single exposure could not capture that. The painting is a composite of what separate exposures each show. That is what makes it a painting and not a photograph.
+        <br /><br />
+        Model note: brightness ratios come from V-band magnitudes and a simplified photon-counting model. The 1889 plate is approximated with 3% quantum efficiency, violet-weighted sensitivity, and Schwarzschild reciprocity failure. The CCD uses 80% QE and a linear response. This is a pedagogical simulation, not a calibrated exposure calculator.
+      </div>
+    </div>
+  )
+}
+
 /* ------------------------------------------------------------------ */
 /*  Existing components                                               */
 /* ------------------------------------------------------------------ */
@@ -517,7 +904,15 @@ flex: 1 }}>
         </div>
         <h2 style={{ color: '#e8f0ff', fontSize: '1.25rem', fontFamily: 'Georgia, serif', fontWeight: 400, margin: '0 0 12px', lineHeight: 1.3 }}>{title}</h2>
         {excerpt && <p style={{ color: 'rgba(170,190,240,0.65)', fontSize: '0.85rem', lineHeight: 1.7, margin: '0 0 16px' }}>{excerpt}{excerpt.length >= 180 ? '…' : ''}</p>}
-        <span style={{ color: 'rgba(120,160,255,0.7)', fontSize: '0.8rem', marginTop: 'auto', paddingTop: '8px', display: 'inline-block' }}>Read →</span>
+        <div style={{ marginTop: 'auto', paddingTop: '8px', display: 'flex', alignItems: 'center', gap: 12 }}>
+  {post.comment_count > 0 && (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'rgba(140,170,255,0.55)', fontSize: '0.75rem' }}>
+      <ConstellationIcon size={13} />
+      {post.comment_count}
+    </div>
+  )}
+  <span style={{ color: 'rgba(120,160,255,0.7)', fontSize: '0.8rem' }}>Read →</span>
+</div>
       </div>
     </article>
   )
@@ -544,6 +939,7 @@ function renderArticleParts(body) {
 function WidgetByName({ name }) {
   if (name === 'color-mixer') return <ColorMixerWidget />
   if (name === 'crime-scene') return <CrimeSceneWidget />
+  if (name === 'impossible-exposure') return <ImpossibleExposureWidget/>
   return null
 }
 

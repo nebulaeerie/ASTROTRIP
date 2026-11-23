@@ -22,16 +22,15 @@ function saveHighScore(s) { try { localStorage.setItem('astroDiveHS', String(s))
 
 export default function AstroDive({ onBack }) {
   const { user, submitGameScore, loadGameScores } = useAuth()
-
-  const [phase, setPhase]       = useState('menu')
-  const [mode, setMode]         = useState(null)
-  const [score, setScore]       = useState(0)
+  const [phase, setPhase] = useState('menu')
+  const [mode, setMode] = useState(null)
+  const [score, setScore] = useState(0)
   const [highScore, setHighScore] = useState(getHighScore())
-  const [lives, setLives]       = useState(3)
+  const [lives, setLives] = useState(3)
   const [nearPlanet, setNearPlanet] = useState(null)
   const canvasRef = useRef(null)
-  const stateRef  = useRef({})
-  const animRef   = useRef(null)
+  const stateRef = useRef({})
+  const animRef = useRef(null)
 
   useEffect(() => {
     if (!user) return
@@ -57,23 +56,25 @@ export default function AstroDive({ onBack }) {
     if (phase !== 'playing') return
     const canvas = canvasRef.current
     const ctx = canvas.getContext('2d')
-    const isMobile = window.innerWidth < 768
-const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2)
-const cssW = canvas.offsetWidth
-const cssH = canvas.offsetHeight
-canvas.width = Math.floor(cssW * dpr)
-canvas.height = Math.floor(cssH * dpr)
-canvas.style.width = cssW + 'px'
-canvas.style.height = cssH + 'px'
-ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-const W = cssW, H = cssH
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const cssW = canvas.offsetWidth
+    const cssH = canvas.offsetHeight
+    canvas.width = Math.floor(cssW * dpr)
+    canvas.height = Math.floor(cssH * dpr)
+    canvas.style.width = cssW + 'px'
+    canvas.style.height = cssH + 'px'
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const W = cssW, H = cssH
+    const isMobile = W < 700
+
     const keys = {}
     let scoreVal = 0, livesVal = 3, gameOver = false
 
     function onKey(e) { keys[e.code] = e.type === 'keydown'; e.preventDefault() }
 
     if (mode === 'topdown') {
-      const stars = Array.from({ length: W < 700 ? 120 : 300 }, () => ({
+      const stars = Array.from({ length: isMobile ? 60 : 300 }, () => ({
         x: Math.random() * W * 4 - W * 1.5,
         y: Math.random() * H * 4 - H * 1.5,
         r: Math.random() * 1.5,
@@ -233,7 +234,7 @@ const W = cssW, H = cssH
       lx: (Math.random() - 0.5) * LATERAL_LIMIT * 1.5, ly: (Math.random() - 0.5) * LATERAL_LIMIT * 1.5,
       z: 80 + Math.random() * MAX_Z, r: 7, collected: false, pulse: Math.random() * 6,
     }))
-    const bgStars = Array.from({ length: W < 700 ? 160 : 380 }, () => ({
+    const bgStars = Array.from({ length: isMobile ? 80 : 380 }, () => ({
       lx: (Math.random() - 0.5) * 2000, ly: (Math.random() - 0.5) * 2000, z: Math.random() * MAX_Z,
       color: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
     }))
