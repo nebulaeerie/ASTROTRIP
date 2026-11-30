@@ -8,6 +8,64 @@ const META = {
   research: { label: 'Research',  eyebrow: 'Scientific Findings',   empty: 'No research published yet.' },
 }
 
+function ShareBar({ title }) {
+  const [msg, setMsg] = useState('');
+
+  const say = (m) => {
+    setMsg(m);
+    setTimeout(() => setMsg(''), 2500);
+  };
+
+  const copy = async () => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(window.location.href);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = window.location.href;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      say('Link copied');
+    } catch {
+      say('Could not copy');
+    }
+  };
+
+  const share = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url: window.location.href });
+        return;
+      } catch {}
+    }
+    copy();
+  };
+
+  const btn = {
+    font: 'inherit',
+    fontSize: '0.95rem',
+    padding: '9px 16px',
+    border: '1px solid currentColor',
+    borderRadius: '6px',
+    background: 'transparent',
+    color: 'inherit',
+    cursor: 'pointer',
+  };
+
+  return (
+    <div style={{ display: 'flex', gap: 10, margin: '28px 0', flexWrap: 'wrap', fontFamily: 'inherit' }}>
+      <button style={btn} onClick={copy}>Copy link</button>
+      <button style={btn} onClick={share}>Share</button>
+      <span role="status" aria-live="polite" style={{ fontSize: '0.85rem', opacity: 0.75, alignSelf: 'center' }}>
+        {msg}
+      </span>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /*  WIDGET: Green aliens falling on modal open                        */
 /* ------------------------------------------------------------------ */
@@ -539,6 +597,7 @@ function CrimeSceneWidget() {
           >
             ↻ Replay
           </button>
+
         )}
       </div>
 
@@ -861,9 +920,9 @@ function ImpossibleExposureWidget() {
       </div>
 
       <div style={{ fontSize: '0.72rem', color: 'rgba(150,180,255,0.55)', fontStyle: 'italic', lineHeight: 1.6 }}>
-        The painting shows the crescent, the earthshine, the haloed stars, Venus, and a dark blue sky, all at once. A single exposure could not capture that. The painting is a composite of what separate exposures each show. That is what makes it a painting and not a photograph.
+        The painting shows the crescent, the earthshine, the haloed stars, Venus, and a dark blue sky, all at once. A single exposure could not capture that. This proves that the painting is a composite of what separate exposures each show.
         <br /><br />
-        Model note: brightness ratios come from V-band magnitudes and a simplified photon-counting model. The 1889 plate is approximated with 3% quantum efficiency, violet-weighted sensitivity, and Schwarzschild reciprocity failure. The CCD uses 80% QE and a linear response. This is a pedagogical simulation, not a calibrated exposure calculator.
+        Model note: brightness ratios come from V-band magnitudes and a simplified photon-counting model. The 1889 plate is approximated with 3% quantum efficiency, violet-weighted sensitivity, and Schwarzschild reciprocity failure. The CCD uses 80% QE and a linear response.
       </div>
     </div>
   )
@@ -990,7 +1049,7 @@ function PostModal({ post, lang, onClose, posts, onNavigate }) {
               {excerpt}
             </p>
           )}
-
+<ShareBar title={title} />
           <div style={{ color: 'rgba(190,210,255,0.85)', fontSize: '1rem', lineHeight: 1.85 }}>
             {renderArticleParts(body).map((part, i) =>
               part.type === 'html' ? (
