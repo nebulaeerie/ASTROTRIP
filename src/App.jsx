@@ -10,6 +10,8 @@ import SearchBar from './SearchBar'
 import { AuthButton, AuthModal } from './Auth'
 import SpaceSound from './audio/SpaceSound'
 import { useAuth } from './Auth'
+import { Analytics } from '@vercel/analytics/react';
+import { ImminentStrip } from './TonightSky';
 
 
 const BODIES = [
@@ -316,6 +318,7 @@ function makeControls(camera, el) {
     tick,
     getTarget: () => target.clone(),
   }
+
 }
 
 function loadFadedTexture(url, onReady) {
@@ -935,12 +938,17 @@ useEffect(() => {
 
   const isFav = selected ? favorites.includes(selected.name) : false
 
-  return (
+      return (
     <div style={{ width:'100vw', height:'100vh', overflow:'hidden', position:'relative', background:'#02030f' }}>
+      <div style={{ position: 'absolute', top: 12, left: 0, right: 0, display: 'flex', justifyContent: 'center', zIndex: 60, pointerEvents: 'none' }}>
+        <div style={{ pointerEvents: 'auto' }}>
+          <ImminentStrip onOpenAstroReport={() => {
+            window.__scrollToCountdown = true
+            setPage('astroreport')
+          }} />
+        </div>
+      </div>
       <div ref={mountRef} style={{ width:'100%', height:'100%', position:'absolute', inset:0 }} />
-      <div style={{ position:'absolute', inset:0, background:'#02030f', transition:'opacity 1.4s ease', opacity: ready ? 0 : 1, pointerEvents:'none', zIndex:50 }} />
-
-    
 
   
       

@@ -19,7 +19,7 @@ export default function SearchBar({ items, onSelect, placeholder = 'Search stars
   }
 
   return (
-    <div style={{ position: 'relative', width: '100%', maxWidth: 240 }}>
+    <div style={{ position: 'relative', width: '100%', maxWidth: 240, marginRight: 'auto', marginLeft: 15, flexShrink: 0 }}>
       <input
         type="text"
         value={q}

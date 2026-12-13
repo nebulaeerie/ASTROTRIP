@@ -10,7 +10,71 @@ const DEFAULT_LOCATION = {
   name: 'Los Angeles',
   latitude: 34.0522,
   longitude: -118.2437,
+  timezone: 'America/Los_Angeles',
 };
+
+export const ASTRONOMICAL_EVENTS = [
+  { id: 'geminids-2026', name: 'Geminid Meteor Shower', peakUtc: new Date('2026-12-14T14:00:00Z') },
+  { id: 'quadrantids-2027', name: 'Quadrantid Meteor Shower', peakUtc: new Date('2027-01-03T14:00:00Z') },
+];
+
+export function ImminentStrip({ onOpenAstroReport }) {
+  const [now, setNow] = useState(new Date())
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60 * 1000)
+    return () => clearInterval(id)
+  }, [])
+
+    useEffect(() => {
+    if (window.__scrollToCountdown) {
+      window.__scrollToCountdown = false
+      setTimeout(() => {
+        document.getElementById('countdown-card')?.scrollIntoView({ behavior: 'smooth' })
+      }, 100)
+    }
+  }, [])
+
+  const imminent = useMemo(() => {
+    const MS_24H = 24 * 60 * 60 * 1000
+    return ASTRONOMICAL_EVENTS
+      .map(e => ({ ...e, msUntil: e.peakUtc.getTime() - now.getTime() }))
+      .filter(e => e.msUntil > 0 && e.msUntil <= MS_24H)
+      .sort((a, b) => a.msUntil - b.msUntil)[0] || null
+  }, [now])
+
+  if (!imminent) return null
+
+  const totalMinutes = Math.floor(imminent.msUntil / 60000)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  const label = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
+
+  return (
+    <div
+      onClick={onOpenAstroReport}
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 12,
+        padding: '10px 16px',
+        marginBottom: 20,
+        background: 'rgba(100,140,255,0.08)',
+        border: '1px solid rgba(100,140,255,0.25)',
+        borderRadius: 10,
+        cursor: 'pointer',
+        fontSize: 14,
+        color: '#c2cae0',
+      }}
+    >
+      <span>
+        <strong style={{ color: '#e5e9f5' }}>{imminent.name}</strong> in {label}
+      </span>
+      <span style={{ color: '#7f8bb0', fontSize: 13 }}>See countdown ↓</span>
+    </div>
+  )
+}
 
 function getBrowserLocation() {
   return new Promise((resolve, reject) => {
@@ -24,6 +88,7 @@ function getBrowserLocation() {
           name: 'Your location',
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       (err) => reject(err),
       { timeout: 8000 }
@@ -38,6 +103,17 @@ const PLANETS = [
   { name: 'Jupiter', body: Astronomy.Body.Jupiter },
   { name: 'Saturn',  body: Astronomy.Body.Saturn },
 ];
+
+function useImminentEvent(events, now) {
+  return useMemo(() => {
+    const MS_24H = 24 * 60 * 60 * 1000;
+    const imminent = events
+      .map(e => ({ ...e, msUntil: e.peakUtc.getTime() - now.getTime() }))
+      .filter(e => e.msUntil > -MS_24H && e.msUntil <= MS_24H)
+      .sort((a, b) => a.msUntil - b.msUntil);
+    return imminent[0] || null;
+  }, [events, now]);
+}
 
 const PLANET_COLORS = {
   Mercury: '#b8b0a0',
@@ -153,7 +229,7 @@ export default function TonightSky({ onBack }) {
   };
 
   const handlePickCity = (city) => {
-    setLocation({ name: city.name, latitude: city.latitude, longitude: city.longitude });
+    setLocation({ name: city.name, latitude: city.latitude, longitude: city.longitude, timezone: city.timezone });
     setLocationStatus('manual');
     setCityQuery('');
   };
@@ -166,6 +242,8 @@ export default function TonightSky({ onBack }) {
           return c.name.toLowerCase().includes(q) || c.country.toLowerCase().includes(q);
         })
         .slice(0, 6);
+
+  const imminentEvent = useImminentEvent(ASTRONOMICAL_EVENTS, now);
 
   const sky = useMemo(() => {
     const nightWindow = getNightWindow(now, location);
@@ -240,6 +318,13 @@ export default function TonightSky({ onBack }) {
         </div>
       </header>
 
+        
+
+      <ImminentStrip onOpenAstroReport={() => {
+        document.getElementById('countdown-card')?.scrollIntoView({ behavior: 'smooth' })
+      }} />
+
+
       <section className="sky-card" style={styles.card}>
         <h2 style={styles.cardTitle}>Moon</h2>
         <div style={styles.moonRow}>
@@ -310,6 +395,19 @@ export default function TonightSky({ onBack }) {
         )}
       </section>
 
+      {imminentEvent && (
+      
+          <section className="sky-card" id="countdown-card" style={styles.card}>
+    <h2 style={styles.cardTitle}>Countdown</h2>
+          <div style={{ fontSize: 16, color: '#c2cae0', marginBottom: 12 }}>{imminentEvent.name}</div>
+          <CountdownToPeak
+            targetUtc={imminentEvent.peakUtc}
+            timezone={location.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
+            label={locationStatus === 'default' ? 'Los Angeles time' : location.name}
+          />
+        </section>
+      )}
+
       {sky.nightWindow && (
         <section className="sky-card" style={styles.card}>
           <h2 style={styles.cardTitle}>Dark Window</h2>
@@ -356,6 +454,57 @@ export default function TonightSky({ onBack }) {
       )}
     </div>
   );
+}
+
+function CountdownToPeak({ targetUtc, timezone, label }) {
+  const [remaining, setRemaining] = useState(() => targetUtc.getTime() - Date.now())
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setRemaining(targetUtc.getTime() - Date.now())
+    }, 1000)
+    return () => clearInterval(id)
+  }, [targetUtc])
+
+  const fmt = (opts) =>
+    new Intl.DateTimeFormat([], { timeZone: timezone, ...opts }).format(targetUtc)
+
+  if (remaining <= 0) {
+    return (
+      <div>
+        <div style={styles.big}>The event is now.</div>
+        <p style={styles.sub}>Go outside and look up.</p>
+      </div>
+    )
+  }
+
+  const s = Math.floor(remaining / 1000)
+  const days = Math.floor(s / 86400)
+  const hours = Math.floor((s % 86400) / 3600)
+  const minutes = Math.floor((s % 3600) / 60)
+  const seconds = s % 60
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
+        {[['days', days], ['hours', hours], ['minutes', minutes], ['seconds', seconds]].map(([unit, value]) => (
+          <div key={unit} style={{ textAlign: 'center', minWidth: 64 }}>
+            <div style={{ fontSize: 30, fontWeight: 700, color: '#f2f4ff', fontVariantNumeric: 'tabular-nums' }}>
+              {String(value).padStart(2, '0')}
+            </div>
+            <div style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: '#7f8bb0' }}>
+              {unit}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p style={styles.sub}>
+        Peak: {fmt({ month: 'long', day: 'numeric', year: 'numeric' })} at{' '}
+        {fmt({ hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}
+        {label ? ` · ${label}` : ''}
+      </p>
+    </div>
+  )
 }
 
 function MoonGlyph({ angle }) {

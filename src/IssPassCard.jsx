@@ -221,7 +221,7 @@ export default function IssPassCard({ passes, locationName }) {
           Rises in the {azimuthToCompass(first.startAz)}, climbs to{' '}
           {describeAltitude(first.maxEl)}, then sets in the{' '}
           {azimuthToCompass(first.endAz)}. It'll look like a steady,
-          silent plane — much brighter, and moving faster than anything
+          silent plane. Much brighter, and moving faster than anything
           else in the sky.
         </p>
       </div>
